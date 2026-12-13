@@ -14,7 +14,7 @@ RecallGraph is a Microsoft Fabric data engineering demo that traces public food 
 | Dataset | 1 live historical FDA notice, 8 synthetic orders plus a split order, 10 shipment records and 3 warehouses |
 | Validation | 6 historical FDA notices and 26 synthetic trace cases |
 
-The Fabric Data Factory pipeline starts a single PySpark notebook. The notebook retrieves the notice, builds the Lakehouse tables, applies correction events, evaluates the sample cases, and renders the dashboard.
+Azure Data Factory ingests the openFDA notices into OneLake. A single PySpark notebook builds the Lakehouse tables, applies correction events, evaluates the sample cases, and renders the dashboard. Fabric Data Factory orchestrates the two activities.
 
 ## What the demo shows
 
@@ -42,7 +42,13 @@ The notebook bundles all code and sample data. Tables use the `rg_final_` prefix
 
 ### Azure Data Factory ingestion
 
-The [Azure Data Factory template](adf/README.md) moves API ingestion into an ADF Copy activity and lands the primary notice plus 50 historical notices in OneLake. The same Fabric pipeline can invoke ADF first and then run the notebook on the landed JSON. The template and file handling are ready for an Azure deployment. The Fabric-only demo runs independently while the Azure connection is being set up.
+The [Azure Data Factory template](adf/README.md) lands the primary notice and a 50-record historical sample in OneLake. In the Fabric pipeline, set the Invoke activity to wait for ADF to finish and connect its **On success** path to the notebook. Set the notebook's `REQUIRE_ADF_LANDING` base parameter to Boolean `true` so a missing landing fails the run.
+
+For the first integrated run, verify the ADF Invoke and Notebook activities both succeed. Check that the dashboard shows **Azure Data Factory landing** as its source, the Bronze batch has 50 distinct recall numbers, and the default impact and replay checks match the table above.
+
+### Dashboard
+
+Open the final notebook output or `Files/recallgraph_final/dashboard.html` after a run. The dashboard shows stock at affected warehouses, customer impact, split allocations, and each Batch Passport's shipment trail. Use the scenario toggle to see which order decisions changed after the corrections.
 
 ### Incremental refresh
 
@@ -69,7 +75,11 @@ For automatic runs, use the imported notebook as a Fabric Notebook activity and 
 
 ```mermaid
 flowchart LR
-    A[openFDA Food Enforcement API] --> B[Fabric notebook ingestion]
+    A[openFDA Food Enforcement API] --> I[Azure Data Factory copy]
+    I --> L[OneLake JSON landing]
+    L --> B[Fabric PySpark notebook]
+    P[Fabric orchestration pipeline] -.-> I
+    P -.-> B
     S[Synthetic retailer records] --> B
     B --> C[Bronze: raw notice and feeds]
     C --> D[Silver: normalized lots and shipments]
@@ -99,10 +109,10 @@ From this folder, run:
 
 ```powershell
 python -m unittest -v
-python run_local.py
+python run_local.py --offline
 ```
 
-Open `output/dashboard.html` for the local single-notice preview. The unit tests for the model comparison use scikit-learn. Run `python build_notebook.py` to refresh the bundled Fabric notebook after editing the sources.
+Open [`output/dashboard.html`](output/dashboard.html) in a browser for the local single-notice preview. The unit tests for the model comparison use scikit-learn. Run `python build_notebook.py` to refresh the bundled Fabric notebook after editing the sources.
 
 ## What this project demonstrates
 

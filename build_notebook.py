@@ -21,16 +21,12 @@ def bundled_source(filename: str) -> str:
     return re.sub(r"^from recallgraph import [^\n]*\n", "", source, flags=re.MULTILINE)
 
 
-def reporting_stage(filename: str) -> str:
-    notebook = json.loads((ROOT / filename).read_text(encoding="utf-8"))
-    source = "\n".join("".join(cell["source"]) for cell in notebook["cells"] if cell["cell_type"] == "code")
-    return re.sub(r"\brg_(?:v2_)?((?:bronze|silver|gold)_\w+)\b", r"rg_final_\1", source)
-
-
-run_fabric = '''# Configuration: default mode runs on Fabric trial capacity.
+pipeline_parameters = code_cell('''REQUIRE_ADF_LANDING = False
 USE_LIVE_API = True
+''')
+pipeline_parameters["metadata"]["tags"] = ["parameters"]
 
-from pathlib import Path
+run_fabric = '''from pathlib import Path
 from pyspark.sql import SparkSession
 
 spark = SparkSession.builder.getOrCreate()
@@ -40,6 +36,8 @@ if not lakehouse_files.exists():
 
 project_dir = lakehouse_files / "recallgraph_final"
 adf_landing = load_adf_landing(project_dir / "adf")
+if REQUIRE_ADF_LANDING and adf_landing is None:
+    raise RuntimeError("The ADF landing is missing. Check that both JSON files landed before running this notebook.")
 demo = build_demo(fetch=USE_LIVE_API, landed_notice=adf_landing[0] if adf_landing else None)
 notice = demo["notice"]
 print("Recall:", notice["recall_number"], "| Source:", demo["notice_source"])
@@ -140,6 +138,21 @@ passport.write.format("delta").mode("overwrite").saveAsTable("rg_final_gold_batc
 display(spark.table("rg_final_gold_batch_passport").orderBy("order_id"))
 '''
 
+split_cell = '''allocations = spark.sql(SPLIT_ALLOCATIONS_SQL)
+allocations.write.format("delta").mode("overwrite").saveAsTable("rg_final_gold_split_allocations")
+order_impact = spark.sql(SPLIT_IMPACT_SQL)
+display(order_impact)
+display(spark.table("rg_final_gold_split_allocations").orderBy("allocation_id"))
+'''
+
+warehouse_cell = '''warehouse_stock = spark.sql(WAREHOUSE_STOCK_SQL)
+warehouse_stock.write.format("delta").mode("overwrite").saveAsTable("rg_final_gold_warehouse_stock")
+warehouse_summary = spark.sql(WAREHOUSE_SUMMARY_SQL)
+warehouse_summary.write.format("delta").mode("overwrite").saveAsTable("rg_final_gold_warehouse_summary")
+display(spark.table("rg_final_gold_warehouse_summary"))
+display(spark.table("rg_final_gold_warehouse_stock").orderBy("warehouse_id", "lot_code"))
+'''
+
 notice_evaluation_cell = '''notice_results, notice_traces, product_candidates = evaluate_notice_cases()
 raw_samples = [{key: row[key] for key in ("recall_number", "report_date", "product_description", "code_info", "source_url")}
                for row in notice_results]
@@ -169,6 +182,12 @@ display(spark.table("rg_final_gold_product_match_metrics").orderBy("method"))
 preview_cell = '''current_rows = [row.asDict() for row in spark.table(CURRENT_ORDERS_TABLE).orderBy("order_id").collect()]
 dashboard_html = render_dashboard({
     **demo, "after": current_rows, "changes": compare_scenarios(demo["before"], current_rows),
+}, impact={
+    "warehouse_summary": warehouse_summary.first().asDict(),
+    "warehouse_stock": [row.asDict() for row in warehouse_stock.orderBy("warehouse_id", "lot_code").collect()],
+    "split_summary": order_impact.first().asDict(),
+    "adf_notice_count": len(adf_landing[1]) if adf_landing else None,
+    "replay_updates": next(row["orders_refreshed"] for row in refresh_log if row["batch"] == "Replay the same corrections"),
 })
 (project_dir / "dashboard.html").write_text(dashboard_html, encoding="utf-8")
 displayHTML(dashboard_html)
@@ -177,6 +196,7 @@ displayHTML(dashboard_html)
 notebook = {
     "cells": [
         markdown_cell("# RecallGraph | Fabric trial demo\n\nSet `RecallGraphLakehouse` as the default Lakehouse and select **Run all**. The notebook writes tables named `rg_final_*` and files under `Files/recallgraph_final`. Retailer records are synthetic.\n\n## Ingest and trace the recall\n"),
+        pipeline_parameters,
         code_cell(bundled_source("recallgraph.py")),
         code_cell(bundled_source("recallgraph_refresh.py")),
         code_cell(run_fabric),
@@ -185,16 +205,10 @@ notebook = {
         markdown_cell("## Batch Passport\n"),
         code_cell(passport_cell),
         markdown_cell("## Split-order impact\n"),
-        code_cell(reporting_stage("RecallGraph_Split_Order.ipynb").replace(
-            "AND upstream.product_id = store_leg.product_id",
-            "AND upstream.shipment_id = store_leg.upstream_shipment_id\n        AND upstream.product_id = store_leg.product_id",
-        )),
+        code_cell(bundled_source("reporting.py")),
+        code_cell(split_cell),
         markdown_cell("## Warehouse stock\n"),
-        code_cell(reporting_stage("RecallGraph_Warehouse_Stock.ipynb").replace(
-            "display(summary)",
-            'summary.write.format("delta").mode("overwrite").saveAsTable("rg_final_gold_warehouse_summary")\n'
-            'display(spark.table("rg_final_gold_warehouse_summary"))',
-        )),
+        code_cell(warehouse_cell),
         markdown_cell("## Multiple FDA notices\n\nSix historical FDA records are paired with hand-labeled lot scope and synthetic shipment and order scenarios. Broad or partial scopes are routed to manual review.\n"),
         code_cell(bundled_source("recallgraph_notices.py")),
         code_cell(notice_evaluation_cell),
