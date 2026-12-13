@@ -1,0 +1,9 @@
+RECALLGRAPH - START HERE
+
+1. In your Microsoft Fabric trial workspace, use your existing RecallGraphLakehouse or create it.
+2. Import RecallGraph_Fabric_Complete.ipynb from this folder and set RecallGraphLakehouse as its default.
+3. Select Run all. All stages run from this one notebook.
+
+Check 130 affected warehouse units and 5 affected customer units in Warehouse stock. On a first run,
+Incremental refresh should refresh 8 initial orders, 2 corrected orders, and 0 orders on replay.
+The new tables use the rg_final_ prefix. See README.md for the correction inbox and report tables.

@@ -1,0 +1,117 @@
+# RecallGraph
+
+**From a recall notice to the affected lots, stock and customer orders.**
+
+RecallGraph is a Microsoft Fabric data engineering demo that traces public food recalls through synthetic retailer records. The Batch Passport shows the evidence for each order and flags gaps for manual review. A split-order case distinguishes affected units within an order and the warehouse stock view tracks units still on hand.
+
+## Demo results
+
+| Check | Result |
+| --- | --- |
+| Recalled stock and customer orders | 130 affected warehouse units and 5 affected customer units across 4 orders |
+| Split order | 1 affected unit out of 4 |
+| Late correction replay | 0 additional order updates on replay |
+| Dataset | 1 live historical FDA notice, 8 synthetic orders plus a split order, 10 shipment records and 3 warehouses |
+| Validation | 6 historical FDA notices and 26 synthetic trace cases |
+
+The Fabric Data Factory pipeline starts a single PySpark notebook. The notebook retrieves the notice, builds the Lakehouse tables, applies correction events, evaluates the sample cases, and renders the dashboard.
+
+## What the demo shows
+
+1. Fetches the real, historical [openFDA food enforcement record F-0979-2018](https://api.fda.gov/food/enforcement.json?search=recall_number%3A%22F-0979-2018%22&limit=1). A bundled snapshot keeps the demo runnable when the API is unavailable.
+2. Generates clearly labelled **synthetic** product, warehouse, shipment, order, and correction data. There are no real customer records.
+3. Stores raw data in OneLake and processed tables in a Fabric Lakehouse.
+4. Extracts the recalled lot and verifies the exact product, lot, and two-shipment path for each order.
+5. Classifies orders as `ACTION_NEEDED`, `NO_KNOWN_RECALL`, or `VERIFY_MANUALLY`.
+6. Replays warehouse corrections through a Delta event ledger. Order `O-1005` becomes affected and `O-1006` clears for the demo notice.
+7. Evaluates lot extraction and downstream decisions on six hand-labeled historical FDA records. The product-matching experiment compares character TF-IDF plus logistic regression against the original name-similarity baseline, holding out one notice per fold.
+
+**No known recall** means only that the order is not tied to this particular notice in the available demo records. It is not a general food-safety guarantee.
+
+## Run in Microsoft Fabric trial
+
+You do **not** need to write code.
+
+1. In a workspace assigned to Fabric trial capacity, use the existing `RecallGraphLakehouse` or create it. [Microsoft trial guide](https://learn.microsoft.com/en-us/fabric/fundamentals/fabric-trial)
+2. From the workspace toolbar, import [`RecallGraph_Fabric_Complete.ipynb`](RecallGraph_Fabric_Complete.ipynb) from this folder. [Microsoft notebook guide](https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook)
+3. Add `RecallGraphLakehouse`, pin it as the default, and select **Run all**. [Connect a Lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-notebook-explore)
+
+On the default feed, expect 3 orders needing action, 3 with no known recall, and 2 requiring manual verification in the Batch Passport. The separate split order has 1 affected unit among 4. The combined stock view shows 130 affected warehouse units and 5 affected customer units across 4 orders, including the split order.
+
+The notebook bundles all code and sample data. Tables use the `rg_final_` prefix. Source snapshots and the dashboard HTML are under `Files/recallgraph_final/`.
+
+### Incremental refresh
+
+On the first run the refresh log shows 8 initial orders, 2 refreshed after late corrections, then 0 on replay. The event ledger merges by immutable event ID. The current-order table refreshes from the highest version of each order and catches up on retry if the ledger committed before the projection.
+
+To test a later correction, upload a JSON file containing a list like the one below to `Files/recallgraph_final/inbox/`. Use a unique `event_id`, an existing demo order, and a new `version` of 3 or more. A null lot or shipment link requires review. The next run picks up the file and future runs can safely replay it.
+
+```json
+[
+  {
+    "event_id": "C-003",
+    "order_id": "O-1005",
+    "version": 3,
+    "lot_code": "SAFE-81",
+    "store_shipment_id": "S-008",
+    "reason": "Verified late store receipt"
+  }
+]
+```
+
+For automatic runs, use the imported notebook as a Fabric Notebook activity and schedule its pipeline once the manual run is verified. [Notebook activity](https://learn.microsoft.com/en-us/fabric/data-factory/notebook-activity)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[openFDA Food Enforcement API] --> B[Fabric notebook ingestion]
+    S[Synthetic retailer records] --> B
+    B --> C[Bronze: raw notice and feeds]
+    C --> D[Silver: normalized lots and shipments]
+    D --> E[Exact lot + shipment trace]
+    E --> F[Gold: order status, changes, metrics]
+    F --> G[Interactive Fabric notebook dashboard]
+```
+
+### Lakehouse tables
+
+| Layer | Tables | Purpose |
+| --- | --- | --- |
+| Bronze | `rg_final_bronze_notice`, `rg_final_bronze_order_events` | Source record and immutable events |
+| Silver | `rg_final_silver_recall_lots`, `rg_final_silver_shipments`, `rg_final_silver_orders` | Normalized identifiers and shipment evidence |
+| Gold | `rg_final_gold_batch_passport`, `rg_final_gold_split_allocations`, `rg_final_gold_warehouse_summary` | Order and inventory reporting |
+| Gold | `rg_final_gold_notice_evaluation`, `rg_final_gold_notice_impact`, `rg_final_gold_product_match_metrics`, `rg_final_gold_refresh_log` | Validation, model comparison and refresh checks |
+
+The graph is the verified path through shipment and order records. The Gold tables can serve as the data source for a Power BI semantic model. [Create a report from Lakehouse tables](https://learn.microsoft.com/en-us/fabric/data-engineering/tutorial-lakehouse-build-report)
+
+## AI and trial capacity
+
+The notebook uses scikit-learn in the Fabric runtime. The held-out evaluation reports precision, recall, F1 and correct top picks. On these six handpicked notices the baseline ranks 5 of 6 known products first and the learned model ranks 3 of 6 first. The labeled set illustrates evaluation at portfolio scale. The trace uses known synthetic product mappings and verifies lot and shipment lineage independently of the model scores. [Microsoft scikit-learn guide](https://learn.microsoft.com/en-us/fabric/data-science/train-models-scikit-learn)
+
+## Local preview
+
+From this folder, run:
+
+```powershell
+python -m unittest -v
+python run_local.py
+```
+
+Open `output/dashboard.html` for the local single-notice preview. The unit tests for the model comparison use scikit-learn. Run `python build_notebook.py` to refresh the bundled Fabric notebook after editing the sources.
+
+## What this project demonstrates
+
+- REST API ingestion with a reproducible fallback
+- Bronze/Silver/Gold Lakehouse design
+- Data modelling across products, lots, shipments, and orders
+- Entity resolution and lot normalization
+- Data quality and explicit manual-review states
+- Evidence lineage from notice to order
+- Late-arriving corrections and before/after comparison
+- Idempotent reruns and automated checks
+- Business-facing incident dashboard
+
+## Scope and limitations
+
+The primary incident is one historical recall and the benchmark adds five historical cases. All warehouse, inventory and order records are synthetic. The inventory view assumes completed shipments and zero opening stock, then calculates receipts minus dispatches. The correction inbox covers lot and shipment-reference changes to existing demo orders.
