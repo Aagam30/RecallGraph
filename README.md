@@ -40,6 +40,10 @@ On the default feed, expect 3 orders needing action, 3 with no known recall, and
 
 The notebook bundles all code and sample data. Tables use the `rg_final_` prefix. Source snapshots and the dashboard HTML are under `Files/recallgraph_final/`.
 
+### Azure Data Factory ingestion
+
+The [Azure Data Factory template](adf/README.md) moves API ingestion into an ADF Copy activity and lands the primary notice plus 50 historical notices in OneLake. The same Fabric pipeline can invoke ADF first and then run the notebook on the landed JSON. The template and file handling are ready for an Azure deployment. The Fabric-only demo runs independently while the Azure connection is being set up.
+
 ### Incremental refresh
 
 On the first run the refresh log shows 8 initial orders, 2 refreshed after late corrections, then 0 on replay. The event ledger merges by immutable event ID. The current-order table refreshes from the highest version of each order and catches up on retry if the ledger committed before the projection.

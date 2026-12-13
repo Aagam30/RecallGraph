@@ -38,13 +38,14 @@ lakehouse_files = Path("/lakehouse/default/Files")
 if not lakehouse_files.exists():
     raise RuntimeError("Attach a Lakehouse as the notebook's default Lakehouse, then Run all.")
 
-demo = build_demo(fetch=USE_LIVE_API)
+project_dir = lakehouse_files / "recallgraph_final"
+adf_landing = load_adf_landing(project_dir / "adf")
+demo = build_demo(fetch=USE_LIVE_API, landed_notice=adf_landing[0] if adf_landing else None)
 notice = demo["notice"]
 print("Recall:", notice["recall_number"], "| Source:", demo["notice_source"])
 print("Recalled lots:", extract_demo_lots(notice.get("code_info", "")))
 
 # Bronze: retain the original notice JSON and synthetic operational feeds.
-project_dir = lakehouse_files / "recallgraph_final"
 raw_dir = project_dir / "raw"
 raw_dir.mkdir(parents=True, exist_ok=True)
 (raw_dir / "notice_F-0979-2018.json").write_text(
@@ -55,6 +56,13 @@ def save_table(name, rows, schema=None):
     (spark.createDataFrame(rows, schema=schema).write.format("delta").mode("overwrite")
      .option("overwriteSchema", "true").saveAsTable(name))
     print("Saved", name, "rows:", len(rows))
+
+if adf_landing:
+    save_table("rg_final_bronze_adf_notices", [{
+        "recall_number": row["recall_number"],
+        "report_date": row.get("report_date") or "",
+        "notice_json": json.dumps(row, ensure_ascii=False),
+    } for row in adf_landing[1]])
 
 save_table("rg_final_bronze_notice", [{
     "recall_number": notice["recall_number"],

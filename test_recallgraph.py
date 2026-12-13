@@ -1,9 +1,10 @@
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from recallgraph import (
-    SNAPSHOT_NOTICE, build_demo, demo_data, extract_demo_lots,
+    SNAPSHOT_NOTICE, build_demo, demo_data, extract_demo_lots, load_adf_landing,
     product_match_score, trace_orders,
 )
 from recallgraph_notices import evaluate_notice_cases, evaluate_product_match_model, parse_notice_lots
@@ -103,6 +104,28 @@ class RecallGraphTests(unittest.TestCase):
         self.assertEqual(corrected["event_version"], 3)
         self.assertEqual(corrected["status"], "VERIFY_MANUALLY")
         self.assertIn("Shipment trail incomplete", corrected["review_reason"])
+
+    def test_adf_landing_uses_json_copy_without_refetching(self):
+        with TemporaryDirectory() as directory:
+            landing = Path(directory)
+            self.assertIsNone(load_adf_landing(landing))
+            primary = landing / "notice_F-0979-2018.json"
+            primary.write_text(json.dumps({"results": [SNAPSHOT_NOTICE]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "landing is incomplete"):
+                load_adf_landing(landing)
+
+            history = landing / "historical_notices.json"
+            historical_record = {**SNAPSHOT_NOTICE, "recall_number": "F-TEST"}
+            history.write_text(json.dumps([{"results": [historical_record]}]), encoding="utf-8")
+            notice, records = load_adf_landing(landing)
+            self.assertEqual(records, [historical_record])
+            demo = build_demo(fetch=False, landed_notice=notice)
+            self.assertEqual(demo["notice_source"], "Azure Data Factory landing")
+            self.assertEqual(len(demo["changes"]), 2)
+
+            primary.write_text(json.dumps([historical_record]), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "expected only notice"):
+                load_adf_landing(landing)
 
 
 if __name__ == "__main__":

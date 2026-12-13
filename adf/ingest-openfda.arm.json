@@ -1,0 +1,137 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "factoryName": { "type": "string" },
+    "lakehouseWorkspaceId": { "type": "string" },
+    "lakehouseId": { "type": "string" }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.DataFactory/factories/linkedservices",
+      "apiVersion": "2018-06-01",
+      "name": "[concat(parameters('factoryName'), '/RecallGraph_OpenFda')]",
+      "properties": {
+        "type": "RestService",
+        "typeProperties": {
+          "url": "https://api.fda.gov/",
+          "authenticationType": "Anonymous"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DataFactory/factories/linkedservices",
+      "apiVersion": "2018-06-01",
+      "name": "[concat(parameters('factoryName'), '/RecallGraph_OneLake')]",
+      "properties": {
+        "type": "Lakehouse",
+        "typeProperties": {
+          "workspaceId": "[parameters('lakehouseWorkspaceId')]",
+          "artifactId": "[parameters('lakehouseId')]",
+          "authenticationType": "SystemAssignedManagedIdentity"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DataFactory/factories/datasets",
+      "apiVersion": "2018-06-01",
+      "name": "[concat(parameters('factoryName'), '/RecallGraph_OpenFdaNotice')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.DataFactory/factories/linkedservices', parameters('factoryName'), 'RecallGraph_OpenFda')]"
+      ],
+      "properties": {
+        "type": "RestResource",
+        "linkedServiceName": { "referenceName": "RecallGraph_OpenFda", "type": "LinkedServiceReference" },
+        "parameters": { "relativeUrl": { "type": "String" } },
+        "typeProperties": { "relativeUrl": { "type": "Expression", "value": "@dataset().relativeUrl" } }
+      }
+    },
+    {
+      "type": "Microsoft.DataFactory/factories/datasets",
+      "apiVersion": "2018-06-01",
+      "name": "[concat(parameters('factoryName'), '/RecallGraph_LandedJson')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.DataFactory/factories/linkedservices', parameters('factoryName'), 'RecallGraph_OneLake')]"
+      ],
+      "properties": {
+        "type": "Json",
+        "linkedServiceName": { "referenceName": "RecallGraph_OneLake", "type": "LinkedServiceReference" },
+        "parameters": { "fileName": { "type": "String" } },
+        "typeProperties": {
+          "location": {
+            "type": "LakehouseLocation",
+            "folderPath": "recallgraph_final/adf",
+            "fileName": { "type": "Expression", "value": "@dataset().fileName" }
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DataFactory/factories/pipelines",
+      "apiVersion": "2018-06-01",
+      "name": "[concat(parameters('factoryName'), '/RecallGraph_IngestOpenFda')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.DataFactory/factories/datasets', parameters('factoryName'), 'RecallGraph_OpenFdaNotice')]",
+        "[resourceId('Microsoft.DataFactory/factories/datasets', parameters('factoryName'), 'RecallGraph_LandedJson')]"
+      ],
+      "properties": {
+        "description": "Land the primary notice and a 50-record historical openFDA sample in OneLake.",
+        "concurrency": 1,
+        "variables": {
+          "requests": {
+            "type": "Array",
+            "defaultValue": [
+              {
+                "relativeUrl": "food/enforcement.json?search=recall_number.exact%3A%22F-0979-2018%22&limit=1",
+                "fileName": "notice_F-0979-2018.json"
+              },
+              {
+                "relativeUrl": "food/enforcement.json?search=report_date%3A%5B20180301%20TO%2020180430%5D&sort=report_date%3Aasc&limit=50",
+                "fileName": "historical_notices.json"
+              }
+            ]
+          }
+        },
+        "activities": [
+          {
+            "name": "ForEachNoticeRequest",
+            "type": "ForEach",
+            "typeProperties": {
+              "items": { "type": "Expression", "value": "@variables('requests')" },
+              "isSequential": true,
+              "activities": [
+                {
+                  "name": "LandOpenFdaResponse",
+                  "type": "Copy",
+                  "policy": { "timeout": "0.00:10:00", "retry": 2, "retryIntervalInSeconds": 30 },
+                  "inputs": [
+                    {
+                      "referenceName": "RecallGraph_OpenFdaNotice",
+                      "type": "DatasetReference",
+                      "parameters": { "relativeUrl": { "type": "Expression", "value": "@item().relativeUrl" } }
+                    }
+                  ],
+                  "outputs": [
+                    {
+                      "referenceName": "RecallGraph_LandedJson",
+                      "type": "DatasetReference",
+                      "parameters": { "fileName": { "type": "Expression", "value": "@item().fileName" } }
+                    }
+                  ],
+                  "typeProperties": {
+                    "source": { "type": "RestSource", "requestMethod": "GET", "httpRequestTimeout": "00:01:00" },
+                    "sink": {
+                      "type": "JsonSink",
+                      "storeSettings": { "type": "LakehouseWriteSettings" },
+                      "formatSettings": { "type": "JsonWriteSettings", "filePattern": "arrayOfObjects" }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -54,6 +54,46 @@ def fetch_notice(timeout: int = 20) -> tuple[dict, str]:
         return SNAPSHOT_NOTICE.copy(), "bundled openFDA snapshot"
 
 
+def read_landed_notices(path) -> list[dict]:
+    """Read openFDA's JSON envelope or the equivalent array of records."""
+    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    entries = payload if isinstance(payload, list) else [payload]
+    records = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError(f"{path.name}: expected FDA notice objects")
+        enclosed = entry.get("results", [entry])
+        if not isinstance(enclosed, list):
+            raise ValueError(f"{path.name}: expected a results list")
+        records.extend(enclosed)
+
+    recall_numbers = set()
+    for record in records:
+        required_fields = ("recall_number", "product_description", "code_info")
+        if not isinstance(record, dict) or not all(isinstance(record.get(key), str) for key in required_fields):
+            raise ValueError(f"{path.name}: a notice is missing required text fields")
+        recall_number = record["recall_number"]
+        if not recall_number.strip() or recall_number in recall_numbers:
+            raise ValueError(f"{path.name}: every recall number must be distinct and nonempty")
+        recall_numbers.add(recall_number)
+    if not records:
+        raise ValueError(f"{path.name}: the response contains no notices")
+    return records
+
+
+def load_adf_landing(directory) -> tuple[dict, list[dict]] | None:
+    primary = directory / f"notice_{RECALL_NUMBER}.json"
+    history = directory / "historical_notices.json"
+    if not primary.exists() and not history.exists():
+        return None
+    if not primary.is_file() or not history.is_file():
+        raise ValueError("ADF landing is incomplete. Both notice files must exist before tracing orders.")
+    records = read_landed_notices(primary)
+    if len(records) != 1 or records[0]["recall_number"] != RECALL_NUMBER:
+        raise ValueError(f"{primary.name}: expected only notice {RECALL_NUMBER}")
+    return records[0], read_landed_notices(history)
+
+
 def normalize_name(value: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", value.lower()))
 
@@ -208,8 +248,11 @@ def compare_scenarios(before: list[dict], after: list[dict]) -> list[dict]:
     ]
 
 
-def build_demo(fetch: bool = True) -> dict:
-    notice, source = fetch_notice() if fetch else (SNAPSHOT_NOTICE.copy(), "bundled openFDA snapshot")
+def build_demo(fetch: bool = True, *, landed_notice: dict | None = None) -> dict:
+    if landed_notice is not None:
+        notice, source = landed_notice, "Azure Data Factory landing"
+    else:
+        notice, source = fetch_notice() if fetch else (SNAPSHOT_NOTICE.copy(), "bundled openFDA snapshot")
     data = demo_data()
     before = trace_orders(notice, data)
     after = trace_orders(notice, data, apply_corrections=True)
