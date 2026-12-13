@@ -1,6 +1,6 @@
 """Render the RecallGraph incident dashboard in Fabric or as standalone HTML."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from html import escape
 import json
 import re
@@ -66,6 +66,11 @@ tbody tr:last-child td{border-bottom:0}tr.selected{background:#edf6f1}
 .trail{background:#edf5f0;border-left:3px solid #398262;padding:9px 11px;overflow-wrap:anywhere}
 .review-note{background:#fff4d9;padding:8px 10px;margin-top:9px!important}
 .changes{padding:0 17px 14px;color:var(--muted);font-size:13px}.changes ul{margin:6px 0 0;padding-left:18px}
+.changes summary{cursor:pointer}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 13px;
+border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.pager[hidden]{display:none}.pager button{padding:3px 8px;border:1px solid var(--line);border-radius:5px;background:#fff}
+.pager button:disabled{cursor:default;opacity:.45}
 .legend{gap:9px;flex-wrap:wrap;margin:0 0 10px}.legend span{font-size:12px;color:var(--muted)}
 footer{margin-top:20px;border-top:1px solid var(--line);padding-top:12px;color:var(--muted);font-size:12px}
 .empty{padding:12px 15px}
@@ -88,6 +93,12 @@ const safe = value => escapeText(value);
 const orderBody = document.getElementById('rg-orders');
 const orderDetail = document.getElementById('rg-detail');
 const search = document.getElementById('rg-search');
+const pager = document.getElementById('rg-pages');
+const pageStatus = document.getElementById('rg-page-status');
+const previousPage = document.getElementById('rg-previous');
+const nextPage = document.getElementById('rg-next');
+const pageSize = 25;
+let page = 0;
 let scenario = 'after';
 let selected = data.after.find(order => order.status === 'ACTION_NEEDED')?.order_id;
 
@@ -100,8 +111,16 @@ function badge(status) {
 function render() {
   const orders = data[scenario];
   const term = search.value.trim().toLowerCase();
-  const visible = orders.filter(order => [order.order_id, order.lot_code, order.store_id]
+  const matching = orders.filter(order => [order.order_id, order.lot_code, order.store_id]
     .some(value => String(value ?? '').toLowerCase().includes(term)));
+  const start = page * pageSize;
+  const visible = matching.slice(start, start + pageSize);
+  pager.hidden = orders.length <= pageSize;
+  previousPage.disabled = page === 0;
+  nextPage.disabled = start + visible.length >= matching.length;
+  pageStatus.textContent = matching.length
+    ? `${(start + 1).toLocaleString()}–${(start + visible.length).toLocaleString()} of ${matching.length.toLocaleString()}`
+    : '0 matches';
   if (!visible.some(order => order.order_id === selected)) selected = visible[0]?.order_id;
   orderBody.innerHTML = visible.map(order =>
     '<tr class="' + (selected === order.order_id ? 'selected' : '') + '"><td>' +
@@ -126,11 +145,12 @@ function render() {
   document.querySelectorAll('[data-scenario]').forEach(button =>
     button.setAttribute('aria-pressed', String(button.dataset.scenario === scenario)));
   document.getElementById('rg-scenario-counts').innerHTML = Object.keys(statuses).map(status =>
-    '<span>' + orders.filter(order => order.status === status).length + ' ' +
+    '<span>' + (data.counts[scenario][status] || 0).toLocaleString() + ' ' +
       safe(statuses[status].toLowerCase()) + '</span>').join('');
 }
 document.querySelectorAll('[data-scenario]').forEach(button => button.addEventListener('click', () => {
   scenario = button.dataset.scenario;
+  page = 0;
   render();
 }));
 orderBody.addEventListener('click', event => {
@@ -142,7 +162,9 @@ orderBody.addEventListener('click', event => {
     .find(candidate => candidate.dataset.order === selected);
   next?.focus();
 });
-search.addEventListener('input', render);
+previousPage.addEventListener('click', () => { page -= 1; render(); });
+nextPage.addEventListener('click', () => { page += 1; render(); });
+search.addEventListener('input', () => { page = 0; render(); });
 render();
 """
 
@@ -188,7 +210,7 @@ def _split_chart(split):
             f'<div class="split-track" aria-hidden="true">{bars}</div><div class="split-key">{legend}</div>')
 
 
-def render_dashboard(demo: dict, *, impact: dict | None = None) -> str:
+def render_dashboard(demo: dict, *, impact: dict | None = None, passport_limit: int | None = None) -> str:
     impact = impact or {}
     notice = demo["notice"]
     title = re.split(r"\bSKU\b", notice.get("product_description") or "", maxsplit=1, flags=re.I)[0]
@@ -218,12 +240,22 @@ def render_dashboard(demo: dict, *, impact: dict | None = None) -> str:
         f'{escape(row["status_before"].replace("_", " ").lower())} → '
         f'{escape(row["status_after"].replace("_", " ").lower())}</li>' for row in demo["changes"]
     )
-    scope = "Synthetic retailer data"
-    payload = json.dumps({"before": demo["before"], "after": demo["after"]}, ensure_ascii=False)
+    scope = f'{len(demo["after"]):,} Batch Passports · Synthetic retailer data'
+    fields = ("order_id", "lot_code", "store_id", "units", "status", "upstream_shipment_id",
+              "store_shipment_id", "evidence_trail", "review_reason")
+    scenarios = {
+        scenario: [{key: order.get(key) for key in fields} for order in demo[scenario][:passport_limit]]
+        for scenario in ("before", "after")
+    }
+    counts = {scenario: Counter(row["status"] for row in demo[scenario]) for scenario in scenarios}
+    payload = json.dumps({**scenarios, "counts": counts}, ensure_ascii=False, separators=(",", ":"))
     payload = payload.replace("<", "\\u003c")
     warehouse_bars = _warehouse_bars(impact.get("warehouse_stock", []))
     split_chart = _split_chart(impact.get("split_summary"))
-    corrections = f'<ul>{changes}</ul>' if changes else '<p>No order status changes.</p>'
+    corrections = (f'<details><summary>{len(demo["changes"]):,} changed decisions</summary><ul>{changes}</ul></details>'
+                   if changes else '<p>No order status changes.</p>')
+    preview = (f'<span>Previewing {passport_limit:,} Batch Passports. Open the Lakehouse HTML for the full list.</span>'
+               if passport_limit is not None and len(demo["after"]) > passport_limit else "")
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RecallGraph | Recall impact</title><style>{STYLE}</style></head>
@@ -250,11 +282,13 @@ def render_dashboard(demo: dict, *, impact: dict | None = None) -> str:
 <button type="button" data-scenario="after" aria-pressed="true">After correction</button>
 </div><input id="rg-search" type="search" aria-label="Search orders by order, lot or store" placeholder="Search order, lot or store">
 </div></div>
-<div id="rg-scenario-counts" class="legend" aria-live="polite"></div>
+<div id="rg-scenario-counts" class="legend" aria-live="polite"></div>{preview}
 <div class="evidence"><div class="panel"><div class="table-scroll">
 <table aria-label="Order decisions"><thead><tr><th scope="col">Order</th><th scope="col">Lot</th>
 <th scope="col">Store</th><th scope="col">Decision</th></tr></thead><tbody id="rg-orders"></tbody></table>
-</div></div>
+</div><div class="pager" id="rg-pages" hidden>
+<button id="rg-previous" type="button">Previous</button><span id="rg-page-status" aria-live="polite"></span>
+<button id="rg-next" type="button">Next</button></div></div>
 <article class="panel"><div class="panel-heading"><h2>Shipment evidence</h2></div>
 <div id="rg-detail" class="inspector" aria-live="polite"></div>
 <div class="changes"><strong>Changes since the original orders</strong>{corrections}</div></article></div>

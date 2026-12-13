@@ -6,13 +6,16 @@ RecallGraph is a Microsoft Fabric data engineering demo that traces public food 
 
 ## Demo results
 
-| Check | Result |
-| --- | --- |
-| Recalled stock and customer orders | 130 affected warehouse units and 5 affected customer units across 4 orders |
-| Split order | 1 affected unit out of 4 |
-| Late correction replay | 0 additional order updates on replay |
-| Dataset | 1 live historical FDA notice, 8 synthetic orders plus a split order, 10 shipment records and 3 warehouses |
-| Validation | 6 historical FDA notices and 26 synthetic trace cases |
+| Check | Original demo run in Fabric | Expanded feed checked locally |
+| --- | ---: | ---: |
+| Order records plus one split order | 8 | 10,008 |
+| Shipment legs | 10 | 2,010 |
+| Warehouses | 3 | 8 |
+| Affected warehouse units | 130 | 5,727 |
+| Affected customer units across orders | 5 across 4 | 3,905 across 1,954 |
+| Batch Passports for manual review | 2 | 402 |
+| Affected units in the split order | 1 of 4 | 1 of 4 |
+| Additional order updates on replay | 0 | 0 |
 
 Azure Data Factory ingests the openFDA notices into OneLake. A single PySpark notebook builds the Lakehouse tables, applies correction events, evaluates the sample cases, and renders the dashboard. Fabric Data Factory orchestrates the two activities.
 
@@ -36,7 +39,7 @@ You do **not** need to write code.
 2. From the workspace toolbar, import [`RecallGraph_Fabric_Complete.ipynb`](RecallGraph_Fabric_Complete.ipynb) from this folder. [Microsoft notebook guide](https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook)
 3. Add `RecallGraphLakehouse`, pin it as the default, and select **Run all**. [Connect a Lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-notebook-explore)
 
-On the default feed, expect 3 orders needing action, 3 with no known recall, and 2 requiring manual verification in the Batch Passport. The separate split order has 1 affected unit among 4. The combined stock view shows 130 affected warehouse units and 5 affected customer units across 4 orders, including the split order.
+The current notebook uses the expanded feed and keeps the original orders and their correction IDs. It adds 1,000 factory-to-warehouse-to-store routes, 10,000 order records, and 100 late scan corrections. The expanded notebook's first cloud run is pending.
 
 The notebook bundles all code and sample data. Tables use the `rg_final_` prefix. Source snapshots and the dashboard HTML are under `Files/recallgraph_final/`.
 
@@ -44,15 +47,15 @@ The notebook bundles all code and sample data. Tables use the `rg_final_` prefix
 
 The [Azure Data Factory template](adf/README.md) lands the primary notice and a 50-record historical sample in OneLake. In the Fabric pipeline, set the Invoke activity to wait for ADF to finish and connect its **On success** path to the notebook. Set the notebook's `REQUIRE_ADF_LANDING` base parameter to Boolean `true` so a missing landing fails the run.
 
-For the first integrated run, verify the ADF Invoke and Notebook activities both succeed. Check that the dashboard shows **Azure Data Factory landing** as its source, the Bronze batch has 50 distinct recall numbers, and the default impact and replay checks match the table above.
+To upgrade an existing Fabric pipeline, select the updated notebook in the existing Notebook activity and retain its Lakehouse and ADF base parameters. After the run, verify both activities succeed, the dashboard reports **Azure Data Factory landing**, the Bronze batch has 50 distinct recall numbers, and the results match the expanded column above.
 
 ### Dashboard
 
-Open the final notebook output or `Files/recallgraph_final/dashboard.html` after a run. The dashboard shows stock at affected warehouses, customer impact, split allocations, and each Batch Passport's shipment trail. Use the scenario toggle to see which order decisions changed after the corrections.
+Open the final notebook output for a 25-order preview or download `Files/recallgraph_final/dashboard.html` to search every Batch Passport. The dashboard shows stock at affected warehouses, customer impact, split allocations, and each Batch Passport's shipment trail. Use the scenario toggle to inspect the decisions before and after corrections.
 
 ### Incremental refresh
 
-On the first run the refresh log shows 8 initial orders, 2 refreshed after late corrections, then 0 on replay. The event ledger merges by immutable event ID. The current-order table refreshes from the highest version of each order and catches up on retry if the ledger committed before the projection.
+On a fresh Lakehouse, the expanded feed refreshes 10,008 initial orders, 102 after late corrections, then 0 on replay. An existing demo ledger already contains the two original corrections. The event ledger merges by immutable event ID. The current-order table refreshes from the highest version of each order and catches up on retry if the ledger committed before the projection.
 
 To test a later correction, upload a JSON file containing a list like the one below to `Files/recallgraph_final/inbox/`. Use a unique `event_id`, an existing demo order, and a new `version` of 3 or more. A null lot or shipment link requires review. The next run picks up the file and future runs can safely replay it.
 
@@ -109,10 +112,10 @@ From this folder, run:
 
 ```powershell
 python -m unittest -v
-python run_local.py --offline
+python run_local.py --offline --expanded
 ```
 
-Open [`output/dashboard.html`](output/dashboard.html) in a browser for the local single-notice preview. The unit tests for the model comparison use scikit-learn. Run `python build_notebook.py` to refresh the bundled Fabric notebook after editing the sources.
+Open `output/expanded/dashboard.html` in a browser. The same command exports `retail_feed.json` with the synthetic products, shipment legs, orders, and corrections that the notebook generates. Run `python run_local.py --offline` to reproduce the [original demo preview](output/dashboard.html). The unit tests for the model comparison use scikit-learn. Run `python build_notebook.py` to refresh the bundled Fabric notebook after editing the sources.
 
 ## What this project demonstrates
 

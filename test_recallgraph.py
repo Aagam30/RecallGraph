@@ -1,14 +1,16 @@
 import json
 import unittest
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from recallgraph import (
-    SNAPSHOT_NOTICE, build_demo, demo_data, extract_demo_lots, load_adf_landing,
+    SNAPSHOT_NOTICE, build_demo, demo_data, expanded_retail_data, extract_demo_lots, load_adf_landing,
     product_match_score, trace_orders,
 )
 from recallgraph_notices import evaluate_notice_cases, evaluate_product_match_model, parse_notice_lots
 from recallgraph_refresh import demo_order_events, project_changed_orders, read_inbox_events, reconcile_events
+from run_local import local_impact
 
 
 class RecallGraphTests(unittest.TestCase):
@@ -89,6 +91,55 @@ class RecallGraphTests(unittest.TestCase):
             reconcile_events(ledger, [{**late[0], "lot_code": "DIFFERENT"}])
         with self.assertRaisesRegex(ValueError, "order version"):
             reconcile_events(ledger, [{**late[0], "event_id": "ANOTHER"}])
+
+    def test_expanded_feed_impact_and_evidence(self):
+        demo = build_demo(fetch=False, expanded=True)
+        data = demo["data"]
+        self.assertEqual(data, expanded_retail_data())
+        self.assertEqual(len({row["shipment_id"] for row in data["shipments"]}), 2010)
+        self.assertEqual(len({row["order_id"] for row in data["orders"]}), 10008)
+        self.assertEqual(len(demo["changes"]), 102)
+        seen = {row["order_id"]: row for row in demo["after"]}
+        self.assertEqual(seen["X-O-00001"]["upstream_shipment_id"], "X-S-0001-01")
+        self.assertEqual(seen["X-O-00001"]["status"], "ACTION_NEEDED")
+        self.assertEqual(seen["X-O-00012"]["status"], "NO_KNOWN_RECALL")
+        self.assertEqual(seen["X-O-00041"]["status"], "VERIFY_MANUALLY")
+        self.assertEqual(Counter(row["status"] for row in seen.values())["VERIFY_MANUALLY"], 402)
+        allocated = Counter()
+        for row in seen.values():
+            if row["store_shipment_id"]:
+                allocated[row["store_shipment_id"]] += row["units"]
+        self.assertTrue(all(allocated[row["shipment_id"]] <= row["units"] for row in data["shipments"]))
+        impact = local_impact(demo)
+        summary = impact["warehouse_summary"]
+        self.assertEqual(summary["verified_affected_warehouse_units"], 5727)
+        self.assertEqual(summary["verified_affected_customer_units"], 3905)
+        self.assertEqual(summary["affected_customer_orders"], 1954)
+        self.assertEqual(impact["split_summary"]["affected_units"], 1)
+
+    def test_expanded_feed_upgrades_demo_ledger_and_replays_cleanly(self):
+        base = demo_data()
+        initial, late = demo_order_events(base)
+        ledger = initial + late
+        original = project_changed_orders(SNAPSHOT_NOTICE, base, ledger, {})
+        state = {row["order_id"]: (row["event_version"], row["reference_signature"]) for row in original}
+
+        expanded = expanded_retail_data()
+        initial, late = demo_order_events(expanded)
+        new_orders = reconcile_events(ledger, initial)
+        self.assertEqual(len(new_orders), 10000)
+        ledger += new_orders
+        refreshed = project_changed_orders(SNAPSHOT_NOTICE, expanded, ledger, state)
+        self.assertEqual(len(refreshed), 10008)
+        self.assertEqual({row["order_id"]: row["status"] for row in refreshed if row["order_id"].startswith("O-")},
+                         {row["order_id"]: row["status"] for row in original})
+        state.update({row["order_id"]: (row["event_version"], row["reference_signature"]) for row in refreshed})
+        ledger += reconcile_events(ledger, late)
+        corrected = project_changed_orders(SNAPSHOT_NOTICE, expanded, ledger, state)
+        self.assertEqual(len(corrected), 100)
+        state.update({row["order_id"]: (row["event_version"], row["reference_signature"]) for row in corrected})
+        self.assertEqual(reconcile_events(ledger, initial + late), [])
+        self.assertEqual(project_changed_orders(SNAPSHOT_NOTICE, expanded, ledger, state), [])
 
     def test_inbox_correction_without_shipment_requires_review(self):
         with TemporaryDirectory() as directory:

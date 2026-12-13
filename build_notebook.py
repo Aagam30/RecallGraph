@@ -38,7 +38,7 @@ project_dir = lakehouse_files / "recallgraph_final"
 adf_landing = load_adf_landing(project_dir / "adf")
 if REQUIRE_ADF_LANDING and adf_landing is None:
     raise RuntimeError("The ADF landing is missing. Check that both JSON files landed before running this notebook.")
-demo = build_demo(fetch=USE_LIVE_API, landed_notice=adf_landing[0] if adf_landing else None)
+demo = build_demo(fetch=USE_LIVE_API, landed_notice=adf_landing[0] if adf_landing else None, expanded=True)
 notice = demo["notice"]
 print("Recall:", notice["recall_number"], "| Source:", demo["notice_source"])
 print("Recalled lots:", extract_demo_lots(notice.get("code_info", "")))
@@ -135,7 +135,7 @@ passport_cell = '''passport = spark.sql("""
         AND original_order.scenario = 'before_correction'
 """)
 passport.write.format("delta").mode("overwrite").saveAsTable("rg_final_gold_batch_passport")
-display(spark.table("rg_final_gold_batch_passport").orderBy("order_id"))
+display(spark.table("rg_final_gold_batch_passport").orderBy("order_id").limit(25))
 '''
 
 split_cell = '''allocations = spark.sql(SPLIT_ALLOCATIONS_SQL)
@@ -150,7 +150,7 @@ warehouse_stock.write.format("delta").mode("overwrite").saveAsTable("rg_final_go
 warehouse_summary = spark.sql(WAREHOUSE_SUMMARY_SQL)
 warehouse_summary.write.format("delta").mode("overwrite").saveAsTable("rg_final_gold_warehouse_summary")
 display(spark.table("rg_final_gold_warehouse_summary"))
-display(spark.table("rg_final_gold_warehouse_stock").orderBy("warehouse_id", "lot_code"))
+display(spark.table("rg_final_gold_warehouse_stock").orderBy("warehouse_id", "lot_code").limit(25))
 '''
 
 notice_evaluation_cell = '''notice_results, notice_traces, product_candidates = evaluate_notice_cases()
@@ -180,17 +180,18 @@ display(spark.table("rg_final_gold_product_match_metrics").orderBy("method"))
 '''
 
 preview_cell = '''current_rows = [row.asDict() for row in spark.table(CURRENT_ORDERS_TABLE).orderBy("order_id").collect()]
-dashboard_html = render_dashboard({
+dashboard_data = {
     **demo, "after": current_rows, "changes": compare_scenarios(demo["before"], current_rows),
-}, impact={
+}
+dashboard_impact = {
     "warehouse_summary": warehouse_summary.first().asDict(),
     "warehouse_stock": [row.asDict() for row in warehouse_stock.orderBy("warehouse_id", "lot_code").collect()],
     "split_summary": order_impact.first().asDict(),
     "adf_notice_count": len(adf_landing[1]) if adf_landing else None,
     "replay_updates": next(row["orders_refreshed"] for row in refresh_log if row["batch"] == "Replay the same corrections"),
-})
-(project_dir / "dashboard.html").write_text(dashboard_html, encoding="utf-8")
-displayHTML(dashboard_html)
+}
+(project_dir / "dashboard.html").write_text(render_dashboard(dashboard_data, impact=dashboard_impact), encoding="utf-8")
+displayHTML(render_dashboard(dashboard_data, impact=dashboard_impact, passport_limit=25))
 '''
 
 notebook = {
@@ -200,7 +201,7 @@ notebook = {
         code_cell(bundled_source("recallgraph.py")),
         code_cell(bundled_source("recallgraph_refresh.py")),
         code_cell(run_fabric),
-        markdown_cell("## Incremental refresh\n\nOn a fresh Lakehouse, the initial batch refreshes eight orders, the late batch refreshes two, and the replay refreshes zero. Subsequent runs keep the latest event per order.\n"),
+        markdown_cell("## Incremental refresh\n\nOn a fresh Lakehouse, the initial batch refreshes 10,008 orders, the late batch refreshes 102, and the replay refreshes zero. Subsequent runs keep the latest event per order.\n"),
         code_cell(refresh_cell),
         markdown_cell("## Batch Passport\n"),
         code_cell(passport_cell),
@@ -214,7 +215,7 @@ notebook = {
         code_cell(notice_evaluation_cell),
         markdown_cell("## Product-matching experiment\n\nA small scikit-learn model ranks candidate catalog names from a held-out notice. Its scores are evaluated against a name-similarity baseline and surfaced for review. Order decisions use confirmed product identifiers, lot scope, and shipment evidence. The six handpicked notices illustrate the experiment.\n"),
         code_cell(ml_cell),
-        markdown_cell("## Incident dashboard\n"),
+        markdown_cell("## Incident dashboard\n\nThis cell previews 25 Batch Passports. Download `Files/recallgraph_final/dashboard.html` from the Lakehouse to search all orders.\n"),
         code_cell(bundled_source("dashboard.py")),
         code_cell(preview_cell),
     ],

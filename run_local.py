@@ -1,6 +1,7 @@
 """Preview the same logic without a Fabric account."""
 
 import argparse
+from contextlib import closing
 import csv
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ def local_impact(demo):
     events = initial + late
     current = project_changed_orders(notice, data, events, {})
     state = {row["order_id"]: (row["event_version"], row["reference_signature"]) for row in current}
-    with sqlite3.connect(":memory:") as connection:
+    with closing(sqlite3.connect(":memory:")) as connection:
         connection.row_factory = sqlite3.Row
         connection.executescript("""
             CREATE TABLE rg_final_silver_shipments (shipment_id, from_node, to_node, product_id,
@@ -50,10 +51,13 @@ def local_impact(demo):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="Use the bundled notice snapshot")
+    parser.add_argument("--expanded", action="store_true", help="Use the larger synthetic retailer feed")
     args = parser.parse_args()
-    demo = build_demo(fetch=not args.offline)
+    demo = build_demo(fetch=not args.offline, expanded=args.expanded)
     out = Path(__file__).parent / "output"
-    out.mkdir(exist_ok=True)
+    if args.expanded:
+        out /= "expanded"
+    out.mkdir(parents=True, exist_ok=True)
 
     for name in ("before", "after", "changes"):
         rows = demo[name]
@@ -63,8 +67,18 @@ def main():
             writer.writerows(rows)
 
     (out / "notice.json").write_text(json.dumps(demo["notice"], indent=2), encoding="utf-8")
-    (out / "dashboard.html").write_text(render_dashboard(demo, impact=local_impact(demo)), encoding="utf-8")
+    impact = local_impact(demo)
+    (out / "dashboard.html").write_text(render_dashboard(demo, impact=impact), encoding="utf-8")
     print("Recall source:", demo["notice_source"])
+    if args.expanded:
+        data = demo["data"]
+        (out / "retail_feed.json").write_text(json.dumps(data, separators=(",", ":")) + "\n", encoding="utf-8")
+        print(f"Feed: {len(data['shipments']):,} shipment legs, {len(data['orders']):,} orders, "
+              f"{len(data['corrections']):,} corrections")
+        print("Impact:", impact["warehouse_summary"])
+        print("Additional order updates on replay:", impact["replay_updates"])
+        print("Files:", out)
+        return
     for row in demo["after"]:
         print(f"{row['order_id']}: {row['status']} | {row['evidence_trail'].replace('→', '->')}")
     print("Changed orders:", [row["order_id"] for row in demo["changes"]])
