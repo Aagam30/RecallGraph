@@ -1,9 +1,0 @@
-RECALLGRAPH - START HERE
-
-1. Run python run_local.py --offline --expanded to generate and check the dataset locally.
-2. Import RecallGraph_Fabric_Complete.ipynb from this folder and set RecallGraphLakehouse as its default.
-3. Select the updated notebook in the existing Fabric pipeline's Notebook activity when ready for a cloud test.
-
-Check 2,010 shipment legs, 10,008 order records (plus the separate split order), and 0 updates on replay.
-The expanded dashboard shows 5,727 affected warehouse units and 3,905 affected customer units.
-See README.md for the correction inbox and report tables.

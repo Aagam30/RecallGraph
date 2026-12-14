@@ -1,20 +1,10 @@
--- Run these in the RecallGraph Lakehouse SQL analytics endpoint after Run all.
--- Each order row contains the source notice and shipment IDs used as evidence.
+-- Check the current Lakehouse tables after the RecallGraph pipeline succeeds.
+SELECT COUNT(*) AS landed_notices, COUNT(DISTINCT recall_number) AS distinct_notices
+FROM rg_final_bronze_adf_notices;
 
-SELECT order_id, lot_code, status, evidence_trail
-FROM rg_gold_order_status
-WHERE scenario = 'after_correction'
-ORDER BY order_id;
+SELECT COUNT(*) AS shipment_legs
+FROM rg_final_silver_shipments;
 
-SELECT order_id, status_before, status_after, lot_before, lot_after
-FROM rg_gold_changes
-ORDER BY order_id;
-
-SELECT scenario, status, order_count, unit_count
-FROM rg_gold_metrics
-ORDER BY scenario, status;
-
--- Tables created by RecallGraph_Fabric_Complete.ipynb.
 SELECT order_id, lot_code, status, review_note, evidence_trail, event_version
 FROM rg_final_gold_batch_passport
 ORDER BY order_id;

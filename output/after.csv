@@ -1,9 +1,0 @@
-order_id,store_id,product_id,lot_code,units,status,product_match_score,recall_number,upstream_shipment_id,store_shipment_id,evidence_trail,scenario
-O-1001,STORE-J1,P-COOKIE,2060,2,ACTION_NEEDED,1.0,F-0979-2018,S-001,S-002,F-0979-2018 → lot 2060 → S-001 (FACTORY → WH-JAIPUR) → S-002 (WH-JAIPUR → STORE-J1) → O-1001,after_correction
-O-1002,STORE-D1,P-COOKIE,2060,1,ACTION_NEEDED,1.0,F-0979-2018,S-003,S-004,F-0979-2018 → lot 2060 → S-003 (FACTORY → WH-DELHI) → S-004 (WH-DELHI → STORE-D1) → O-1002,after_correction
-O-1003,STORE-M1,P-COOKIE,SAFE81,3,NO_KNOWN_RECALL,1.0,F-0979-2018,S-005,S-006,F-0979-2018 → lot SAFE81 → S-005 (FACTORY → WH-MUMBAI) → S-006 (WH-MUMBAI → STORE-M1) → O-1003,after_correction
-O-1004,STORE-J1,P-COOKIE,SAFE81,1,NO_KNOWN_RECALL,1.0,F-0979-2018,S-007,S-008,F-0979-2018 → lot SAFE81 → S-007 (FACTORY → WH-JAIPUR) → S-008 (WH-JAIPUR → STORE-J1) → O-1004,after_correction
-O-1005,STORE-J1,P-COOKIE,2060,1,ACTION_NEEDED,1.0,F-0979-2018,S-001,S-002,F-0979-2018 → lot 2060 → S-001 (FACTORY → WH-JAIPUR) → S-002 (WH-JAIPUR → STORE-J1) → O-1005,after_correction
-O-1006,STORE-D1,P-COOKIE,SAFE81,2,NO_KNOWN_RECALL,1.0,F-0979-2018,S-009,S-010,F-0979-2018 → lot SAFE81 → S-009 (FACTORY → WH-DELHI) → S-010 (WH-DELHI → STORE-D1) → O-1006,after_correction
-O-1007,STORE-J1,P-COOKIE,UNKNOWN,1,VERIFY_MANUALLY,1.0,F-0979-2018,,,Shipment trail incomplete; manual verification required,after_correction
-O-1008,STORE-M1,P-COOKIE,MISSING9,1,VERIFY_MANUALLY,1.0,F-0979-2018,,,Shipment trail incomplete; manual verification required,after_correction

@@ -1,3 +1,0 @@
-order_id,status_before,status_after,lot_before,lot_after,reason
-O-1005,NO_KNOWN_RECALL,ACTION_NEEDED,SAFE81,2060,Late source correction changed the verified lot
-O-1006,ACTION_NEEDED,NO_KNOWN_RECALL,2060,SAFE81,Late source correction changed the verified lot

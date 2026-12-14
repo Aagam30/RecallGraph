@@ -53,6 +53,10 @@ To upgrade an existing Fabric pipeline, select the updated notebook in the exist
 
 ### Dashboard
 
+See the [verified Fabric dashboard screenshot](docs/recallgraph-dashboard.png) and the [portfolio case study](https://aagamportfolio.vercel.app/#recallgraph).
+
+[![RecallGraph dashboard showing 10,008 Batch Passports and the verified recall impact](docs/recallgraph-dashboard.png)](docs/recallgraph-dashboard.png)
+
 Open the final notebook output for a 25-order preview or download `Files/recallgraph_final/dashboard.html` to search every Batch Passport. The dashboard shows stock at affected warehouses, customer impact, split allocations, and each Batch Passport's shipment trail. Use the scenario toggle to inspect the decisions before and after corrections.
 
 ### Incremental refresh
@@ -117,7 +121,7 @@ python -m unittest -v
 python run_local.py --offline --expanded
 ```
 
-Open `output/expanded/dashboard.html` in a browser. The same command exports `retail_feed.json` with the synthetic products, shipment legs, orders, and corrections that the notebook generates. Run `python run_local.py --offline` to reproduce the [original demo preview](output/dashboard.html). The unit tests for the model comparison use scikit-learn. Run `python build_notebook.py` to refresh the bundled Fabric notebook after editing the sources.
+Open `output/expanded/dashboard.html` in a browser. The same command exports `retail_feed.json` with the synthetic products, shipment legs, orders, and corrections that the notebook generates. Run `python run_local.py --offline` to regenerate the original demo at `output/dashboard.html`. The unit tests for the model comparison use scikit-learn. Run `python build_notebook.py` to refresh the bundled Fabric notebook after editing the sources.
 
 ## What this project demonstrates
 
