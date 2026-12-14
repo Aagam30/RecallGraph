@@ -6,7 +6,7 @@ RecallGraph is a Microsoft Fabric data engineering demo that traces public food 
 
 ## Demo results
 
-| Check | Original demo run in Fabric | Expanded feed checked locally |
+| Check | Original demo run in Fabric | Expanded feed run in Fabric |
 | --- | ---: | ---: |
 | Order records plus one split order | 8 | 10,008 |
 | Shipment legs | 10 | 2,010 |
@@ -18,6 +18,8 @@ RecallGraph is a Microsoft Fabric data engineering demo that traces public food 
 | Additional order updates on replay | 0 | 0 |
 
 Azure Data Factory ingests the openFDA notices into OneLake. A single PySpark notebook builds the Lakehouse tables, applies correction events, evaluates the sample cases, and renders the dashboard. Fabric Data Factory orchestrates the two activities.
+
+The expanded Fabric run matched the local impact counts. Its dashboard reported Azure Data Factory as the source, 50 historical notices landed, and zero additional updates on replay.
 
 ## What the demo shows
 
@@ -39,7 +41,7 @@ You do **not** need to write code.
 2. From the workspace toolbar, import [`RecallGraph_Fabric_Complete.ipynb`](RecallGraph_Fabric_Complete.ipynb) from this folder. [Microsoft notebook guide](https://learn.microsoft.com/en-us/fabric/data-engineering/how-to-use-notebook)
 3. Add `RecallGraphLakehouse`, pin it as the default, and select **Run all**. [Connect a Lakehouse](https://learn.microsoft.com/en-us/fabric/data-engineering/lakehouse-notebook-explore)
 
-The current notebook uses the expanded feed and keeps the original orders and their correction IDs. It adds 1,000 factory-to-warehouse-to-store routes, 10,000 order records, and 100 late scan corrections. The expanded notebook's first cloud run is pending.
+The current notebook uses the expanded feed and keeps the original orders and their correction IDs. It adds 1,000 factory-to-warehouse-to-store routes, 10,000 order records, and 100 late scan corrections.
 
 The notebook bundles all code and sample data. Tables use the `rg_final_` prefix. Source snapshots and the dashboard HTML are under `Files/recallgraph_final/`.
 
